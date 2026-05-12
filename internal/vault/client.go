@@ -89,7 +89,7 @@ func (c *vaultClient) renewToken() error {
 	})
 
 	if err != nil {
-		c.logger.Error(fmt.Sprintf("unable to initialize new lifetime watcher for renewing auth token: %w", err))
+		c.logger.Error(fmt.Sprintf("unable to initialize new lifetime watcher for renewing auth token: %v", err))
 	}
 
 	go watcher.Start()

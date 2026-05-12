@@ -48,7 +48,7 @@ func NewService(l *logging.Logger, host string, config interface{}) Service {
 	scrapeTimeout, err := time.ParseDuration(cfg.FieldByName("ScrapeTimeout").Interface().(string))
 	if err != nil {
 		l.Debug("scrape timeout not specified, use default timeout")
-		scrapeTimeout = 60
+		scrapeTimeout = 60 * time.Second
 	}
 
 	return &service{
@@ -84,7 +84,7 @@ func (s *service) status() (*Status, error) {
 		VMS:                 []hvms{},
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), s.scrapeTimeout*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), s.scrapeTimeout)
 	defer cancel()
 	c, err := NewClient(ctx, s.vmwareHost, s.vmwareUser, s.vmwarePassword)
 	if err != nil {

@@ -91,7 +91,6 @@ func maintenanceMode(s bool) float64 {
 
 func perfMon(ctx context.Context, c *govmomi.Client, l *logging.Logger, vms []types.ManagedObjectReference) map[string][]vmMetric {
 
-	var perfMetricsResult []vmMetric
 	metricsRes := make(map[string][]vmMetric)
 
 	// Create a PerfManager
@@ -130,6 +129,7 @@ func perfMon(ctx context.Context, c *govmomi.Client, l *logging.Logger, vms []ty
 		// Read result
 		for _, metric := range result {
 			vmNum := metric.Entity.Value
+			var perfMetricsResult []vmMetric
 			for _, v := range metric.Value {
 				counter := counters[v.Name]
 				units := counter.UnitInfo.GetElementDescription().Label
@@ -140,13 +140,12 @@ func perfMon(ctx context.Context, c *govmomi.Client, l *logging.Logger, vms []ty
 				}
 
 				if len(v.Value) != 0 {
-					metric := vmMetric{
+					perfMetricsResult = append(perfMetricsResult, vmMetric{
 						Instance:    instance,
 						MetricName:  v.Name,
 						MetricValue: v.ValueCSV(),
 						MetricUnit:  units,
-					}
-					perfMetricsResult = append(perfMetricsResult, metric)
+					})
 				}
 			}
 

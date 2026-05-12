@@ -112,11 +112,11 @@ func (h *exporterHandler) probe(w http.ResponseWriter, r *http.Request) {
 
 		svc := NewService(h.logger, target, h.cfg)
 		reg := prometheus.NewRegistry()
-		prometheus.DefaultRegisterer = reg
-		prometheus.DefaultGatherer = reg
 		reg.MustRegister(NewCollector(svc))
+		promhttp.HandlerFor(reg, promhttp.HandlerOpts{}).ServeHTTP(w, r)
+		return
 	}
-	promhttp.HandlerFor(prometheus.DefaultGatherer, promhttp.HandlerOpts{}).ServeHTTP(w, r)
+	promhttp.Handler().ServeHTTP(w, r)
 }
 
 func (h *exporterHandler) reload(w http.ResponseWriter, r *http.Request) {

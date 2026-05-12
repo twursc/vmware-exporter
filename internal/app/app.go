@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"reflect"
+	"sync"
 	"syscall"
 	"time"
 	"vmware-exporter/internal/config"
@@ -22,6 +23,8 @@ type app struct {
 	appRouter   *mux.Router
 	appSrv      *http.Server
 	vaultClient vault.Client
+	cancel      context.CancelFunc
+	wg          sync.WaitGroup
 }
 
 func useVault(config interface{}) bool {
@@ -33,6 +36,9 @@ func Run() int {
 	app := new()
 	vmware.RegisterExporter()
 
+	ctx, cancel := context.WithCancel(context.Background())
+	app.cancel = cancel
+
 	if useVault(app.config) {
 		app.logger.Info("Use Vault as credential storage for VMWare authentication")
 		vaultClient, err := vault.NewClient(app.config, &app.logger)
@@ -40,13 +46,11 @@ func Run() int {
 			app.logger.Error(err.Error())
 		}
 
-		app.vaultClient = vaultClient
-
-		go func() {
-			for {
-				app.vaultClient.KeepAlive()
-			}
-		}()
+		if vaultClient != nil {
+			app.vaultClient = vaultClient
+			app.wg.Add(1)
+			go app.runVaultKeepAlive(ctx)
+		}
 	}
 
 	app.start()
@@ -67,6 +71,31 @@ func Run() int {
 		}
 	}
 
+}
+
+func (a *app) runVaultKeepAlive(ctx context.Context) {
+	defer a.wg.Done()
+	const minBackoff = time.Second
+	const maxBackoff = time.Minute
+	backoff := minBackoff
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		a.vaultClient.KeepAlive()
+		if ctx.Err() != nil {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(backoff):
+		}
+		backoff *= 2
+		if backoff > maxBackoff {
+			backoff = maxBackoff
+		}
+	}
 }
 
 func new() *app {
@@ -114,21 +143,21 @@ func (a *app) startAppHTTPServer() {
 	if err != nil {
 		a.logger.Error(err.Error())
 		a.logger.Info("set default write timeout")
-		wtimeout = 30
+		wtimeout = 30 * time.Second
 	}
 
 	rtimeout, err := time.ParseDuration(cfg.FieldByName("HTTPReadTimeout").Interface().(string))
 	if err != nil {
 		a.logger.Error(err.Error())
 		a.logger.Info("set default read timeout")
-		rtimeout = 30
+		rtimeout = 30 * time.Second
 	}
 
 	srv := &http.Server{
 		Handler:      a.appRouter,
 		Addr:         bindAddr,
-		WriteTimeout: wtimeout * time.Second,
-		ReadTimeout:  rtimeout * time.Second,
+		WriteTimeout: wtimeout,
+		ReadTimeout:  rtimeout,
 	}
 
 	go func(s *http.Server) {
@@ -142,12 +171,17 @@ func (a *app) startAppHTTPServer() {
 
 func (a *app) shutdown() {
 	a.logger.Info("Shutdown Application...")
+	if a.cancel != nil {
+		a.cancel()
+	}
 	ctx, serverCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer serverCancel()
 	err := a.appSrv.Shutdown(ctx)
 	if err != nil {
 		a.fatalServer(err)
 	}
-	serverCancel()
+	a.wg.Wait()
+	_ = a.logger.Sync()
 	a.logger.Info("Application successful shutdown")
 }
 
